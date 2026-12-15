@@ -132,7 +132,7 @@ jobs:
           cut_method("src/main/java/com/klyzz1x/dymok/entity/DymokEntity.java", "writeCustomDataToNbt")
           cut_method("src/main/java/com/klyzz1x/dymok/entity/DymokEntity.java", "readCustomDataFromNbt")
 
-          # Клиентский рендерер-заглушка (фикс краша рендера)
+          # Клиент: настоящий рендерер вместо заглушки.
           client_dir = pathlib.Path("src/main/java/com/klyzz1x/dymok/client")
           client_dir.mkdir(parents=True, exist_ok=True)
 
@@ -141,19 +141,144 @@ jobs:
 
           import com.klyzz1x.dymok.DymokMod;
           import net.fabricmc.api.ClientModInitializer;
+          import net.fabricmc.fabric.api.client.rendering.v1.EntityModelLayerRegistry;
           import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;
-          import net.minecraft.client.render.entity.EmptyEntityRenderer;
+          import net.minecraft.client.render.entity.model.EntityModelLayer;
+          import net.minecraft.util.Identifier;
 
           public class DymokClient implements ClientModInitializer {
+              public static final EntityModelLayer DYMOK_LAYER =
+                      new EntityModelLayer(Identifier.of("dymok", "dymok"), "main");
+
               public void onInitializeClient() {
-                  EntityRendererRegistry.register(DymokMod.DYMOK, EmptyEntityRenderer::new);
+                  EntityModelLayerRegistry.registerModelLayer(DYMOK_LAYER, DymokModel::getTexturedModelData);
+                  EntityRendererRegistry.register(DymokMod.DYMOK, DymokRenderer::new);
               }
           }
           """
-          (client_dir / "DymokClient.java").write_text(textwrap.dedent(client_java), encoding="utf-8")
 
-          # Реплики: грузятся из assets/dymok/lines/*.txt,
-          # запасной встроенный набор — если файла нет.
+          model_java = """
+          package com.klyzz1x.dymok.client;
+
+          import com.klyzz1x.dymok.entity.DymokEntity;
+          import net.minecraft.client.model.EntityModel;
+          import net.minecraft.client.model.ModelData;
+          import net.minecraft.client.model.ModelPart;
+          import net.minecraft.client.model.ModelPartBuilder;
+          import net.minecraft.client.model.ModelPartData;
+          import net.minecraft.client.model.ModelTransform;
+          import net.minecraft.client.model.TexturedModelData;
+          import net.minecraft.util.math.MathHelper;
+
+          public class DymokModel extends EntityModel<DymokRenderState> {
+              private final ModelPart head;
+              private final ModelPart leftArm;
+              private final ModelPart rightArm;
+
+              public DymokModel(ModelPart root) {
+                  this.head = root.getChild("head");
+                  this.leftArm = root.getChild("left_arm");
+                  this.rightArm = root.getChild("right_arm");
+              }
+
+              public static TexturedModelData getTexturedModelData() {
+                  ModelData modelData = new ModelData();
+                  ModelPartData rootData = modelData.getRoot();
+
+                  rootData.addChild("head", ModelPartBuilder.create()
+                          .uv(0, 0).cuboid(-4F, -8F, -4F, 8F, 8F, 8F), ModelTransform.pivot(0F, 0F, 0F));
+                  rootData.addChild("body", ModelPartBuilder.create()
+                          .uv(16, 16).cuboid(-4F, 0F, -2F, 8F, 12F, 4F), ModelTransform.pivot(0F, 0F, 0F));
+                  rootData.addChild("left_arm", ModelPartBuilder.create()
+                          .uv(32, 48).cuboid(-1F, -2F, -2F, 4F, 12F, 4F), ModelTransform.pivot(5F, 2F, 0F));
+                  rootData.addChild("right_arm", ModelPartBuilder.create()
+                          .uv(40, 16).cuboid(-3F, -2F, -2F, 4F, 12F, 4F), ModelTransform.pivot(-5F, 2F, 0F));
+                  rootData.addChild("left_leg", ModelPartBuilder.create()
+                          .uv(16, 48).cuboid(-2F, 0F, -2F, 4F, 12F, 4F), ModelTransform.pivot(2F, 12F, 0F));
+                  rootData.addChild("right_leg", ModelPartBuilder.create()
+                          .uv(0, 16).cuboid(-2F, 0F, -2F, 4F, 12F, 4F), ModelTransform.pivot(-2F, 12F, 0F));
+
+                  return TexturedModelData.of(modelData, 64, 64);
+              }
+
+              public void setAngles(DymokRenderState state) {
+                  float t = state.bob;
+                  float sway = MathHelper.sin(t * 0.08F) * 0.15F;
+                  this.leftArm.roll = sway;
+                  this.rightArm.roll = -sway;
+                  this.head.yaw = MathHelper.sin(t * 0.05F) * 0.1F;
+              }
+          }
+          """
+
+          state_java = """
+          package com.klyzz1x.dymok.client;
+
+          import net.minecraft.client.render.entity.state.LivingEntityRenderState;
+
+          public class DymokRenderState extends LivingEntityRenderState {
+              public float bob;
+          }
+          """
+
+          renderer_java = """
+          package com.klyzz1x.dymok.client;
+
+          import com.klyzz1x.dymok.entity.DymokEntity;
+          import net.minecraft.client.render.entity.EntityRendererFactory;
+          import net.minecraft.client.render.entity.MobEntityRenderer;
+          import net.minecraft.client.util.math.MatrixStack;
+          import net.minecraft.util.Identifier;
+          import net.minecraft.util.math.ColorHelper;
+          import net.minecraft.util.math.MathHelper;
+
+          /* Рендерер Дымка: полупрозрачный призрак с парением.
+             Альфа ~80% (прозрачность базово +20% по ТЗ). */
+          public class DymokRenderer extends MobEntityRenderer<DymokEntity, DymokRenderState, DymokModel> {
+              private static final Identifier TEXTURE = Identifier.of("dymok", "textures/entity/dymok.png");
+
+              public DymokRenderer(EntityRendererFactory.Context ctx) {
+                  super(ctx, new DymokModel(ctx.getPart(DymokClient.DYMOK_LAYER)), 0.5F);
+              }
+
+              @Override
+              public DymokRenderState createRenderState() {
+                  return new DymokRenderState();
+              }
+
+              @Override
+              public void updateRenderState(DymokEntity e, DymokRenderState s, float delta) {
+                  super.updateRenderState(e, s, delta);
+                  s.bob = e.age + delta;
+              }
+
+              @Override
+              protected int getRenderColor(DymokRenderState state) {
+                  return ColorHelper.getArgb(204, 204, 204, 255); /* альфа ~0.8 */
+              }
+
+              @Override
+              public void render(DymokRenderState state, MatrixStack matrices,
+                                 net.minecraft.client.render.VertexConsumerProvider vcp, int light) {
+                  matrices.push();
+                  matrices.translate(0, MathHelper.sin(state.bob * 0.1F) * 0.08F + 0.15F, 0);
+                  super.render(state, matrices, vcp, light);
+                  matrices.pop();
+              }
+
+              @Override
+              public Identifier getTexture(DymokRenderState state) {
+                  return TEXTURE;
+              }
+          }
+          """
+
+          (client_dir / "DymokClient.java").write_text(textwrap.dedent(client_java), encoding="utf-8")
+          (client_dir / "DymokModel.java").write_text(textwrap.dedent(model_java), encoding="utf-8")
+          (client_dir / "DymokRenderState.java").write_text(textwrap.dedent(state_java), encoding="utf-8")
+          (client_dir / "DymokRenderer.java").write_text(textwrap.dedent(renderer_java), encoding="utf-8")
+
+          # Реплики: тик-обработчик (болтовня, дым, имя)
           chat_dir = pathlib.Path("src/main/java/com/klyzz1x/dymok/chatter")
           chat_dir.mkdir(parents=True, exist_ok=True)
 
@@ -166,6 +291,7 @@ jobs:
           public class ChatterInit implements ModInitializer {
               public void onInitialize() {
                   ServerTickEvents.END_SERVER_TICK.register(DymokChatter::tick);
+                  DymokChatReplies.register();
               }
           }
           """
@@ -290,19 +416,167 @@ jobs:
           (chat_dir / "ChatterInit.java").write_text(textwrap.dedent(chatter_init_java), encoding="utf-8")
           (chat_dir / "DymokChatter.java").write_text(textwrap.dedent(chatter_java), encoding="utf-8")
 
-          # Стартовый набор реплик — чтобы мод работал даже без зипки с репликами
+          # Дымок слушает чат и отвечает заготовленными репликами по ключевым словам
+          replies_java = """
+          package com.klyzz1x.dymok.chatter;
+
+          import com.klyzz1x.dymok.DymokMod;
+          import net.fabricmc.fabric.api.message.v1.ServerMessageEvents;
+          import net.minecraft.entity.Entity;
+          import net.minecraft.server.network.ServerPlayerEntity;
+          import net.minecraft.text.Text;
+          import net.minecraft.util.math.random.Random;
+
+          import java.util.HashMap;
+          import java.util.Map;
+          import java.util.UUID;
+
+          /* Дымок слушает чат: отвечает по ключевым словам заготовленными репликами.
+             Отвечает только если Дымок рядом (16 блоков). Кулдаун 5 секунд на игрока,
+             чтобы не спамил. На непонятные фразы иногда любопытно переспрашивает. */
+          public class DymokChatReplies {
+              private static final Random RNG = Random.create();
+              private static final Map<UUID, Long> NEXT_REPLY = new HashMap<>();
+              private static long tickCounter = 0;
+
+              private static final String[] HELLO = {
+                  "Привет-привет! Ты меня видишь? Я же почти невидим. Ну, дымом видно.",
+                  "О, меня заметили! Обычно я как туман: вроде есть, а вроде и нет.",
+                  "Привет. Не пугайся, я добрый. Ну, почти всегда."
+              };
+              private static final String[] HOW_ARE = {
+                  "Я? Висел в тумане. Что ещё делать призраку с пользой?",
+                  "У меня всё туманно. В хорошем смысле!",
+                  "Отлично! Особенно когда рядом кто-то живой."
+              };
+              private static final String[] WHO = {
+                  "Я Дымок! Был человеком, потом стал туманом. Длинная история с крышей…",
+                  "Призрак-компаньон. Хожу за тобой, ем твою еду и рассказываю истории. Лучшая сделка, да?",
+                  "Дымок. Как дым, только разговорчивее."
+              };
+              private static final String[] HELP = {
+                  "Помогу! Если научишь доверять меня побольше — научусь и деревья рубить. Пока умею только мешать врагам собой… в теории.",
+                  "Хех, вот это по-нашему! Но сначала — дом. Мне нужен дом. Потом великие дела.",
+                  "Ладно, считай, что я за тебя. Душой. Тело, увы, осталось в тумане."
+              };
+              private static final String[] THANKS = {
+                  "Да не благодари. Хотя нет, благодари. Мне приятно.",
+                  "Хех. Призракам тоже приятно, оказывается."
+              };
+              private static final String[] BYE = {
+                  "Пока-пока! Я никуда не денусь — я дым.",
+                  "Уходишь? Ну и ладно. Я подожду. У меня вечность есть… почти."
+              };
+              private static final String[] CURIOUS = {
+                  "Хм. Интересный вопрос. Дам подумать… векам к двум ответ будет готов.",
+                  "Э-э… я призрак, а не философ. Спроси у неба, оно умнее.",
+                  "Ооо, глубоко. Прямо туман от таких мыслей сгущается."
+              };
+              private static final String[] RANDOM = {
+                  "Слышу тебя! Хотя, честно говоря, я и так всё слышу. Дым-радио.",
+                  "Ага. Продолжай, мне нравится эта история.",
+                  "Ты сейчас серьёзно? Ну ты и фантазёр.",
+                  "Заметь, я не всё понимаю, что вы, живые, говорите. Но похоже на что-то важное."
+              };
+
+              public static void register() {
+                  ServerMessageEvents.CHAT_MESSAGE.register((message, sender, params) -> onChat(message.getContent().getString(), sender));
+              }
+
+              private static void onChat(String raw, ServerPlayerEntity player) {
+                  if (player == null) return;
+                  ServerWorld world = player.getEntityWorld();
+                  if (world == null) return;
+
+                  /* Дымок рядом? */
+                  Entity dymok = null;
+                  for (Entity e : world.iterateEntities()) {
+                      if (e.getType() == DymokMod.DYMOK && player.squaredDistanceTo(e) < 1024) {
+                          dymok = e; break;
+                      }
+                  }
+                  if (dymok == null) return;
+
+                  /* Кулдаун 5 секунд (100 тиков) на игрока */
+                  tickCounter = world.getTime();
+                  Long next = NEXT_REPLY.get(player.getUuid());
+                  if (next != null && tickCounter < next) return;
+                  NEXT_REPLY.put(player.getUuid(), tickCounter + 100);
+
+                  String msg = raw.toLowerCase();
+                  String[] pool = null;
+                  if (msg.contains("привет") || msg.contains("здравств") || msg.contains("хай") || msg.startsWith("hi")) pool = HELLO;
+                  else if (msg.contains("как дела") || msg.contains("как ты") || msg.contains("чем занят")) pool = HOW_ARE;
+                  else if (msg.contains("кто ты") || msg.contains("ты кто") || msg.contains("твоё имя") || msg.contains("твое имя")) pool = WHO;
+                  else if (msg.contains("помоги") || msg.contains("помоги мне") || msg.contains("помочь")) pool = HELP;
+                  else if (msg.contains("спасибо")) pool = THANKS;
+                  else if (msg.contains("пока") || msg.contains("до встречи") || msg.contains("бай")) pool = BYE;
+                  else if (msg.contains("дом") || msg.contains("построй") || msg.contains("строй")) pool = loadBuildPool();
+                  else if (msg.contains("еда") || msg.contains("покушать") || msg.contains("голод") || msg.contains("поесть")) pool = loadHungryPool();
+                  else if (msg.endsWith("?") && RNG.nextInt(10) < 5) pool = CURIOUS;
+                  else if (RNG.nextInt(10) < 3) pool = RANDOM;
+
+                  if (pool == null || pool.length == 0) return;
+                  String line = pool[RNG.nextInt(pool.length)];
+                  player.sendMessage(Text.literal("§7Дымок: §f" + line), false);
+              }
+
+              private static String[] loadBuildPool() {
+                  try {
+                      java.io.InputStream in = DymokChatReplies.class.getResourceAsStream("/assets/dymok/lines/build.txt");
+                      if (in != null) {
+                          java.util.List<String> list = new java.util.ArrayList<>();
+                          try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(in, java.nio.charset.StandardCharsets.UTF_8))) {
+                              String l;
+                              while ((l = r.readLine()) != null) {
+                                  l = l.trim();
+                                  if (!l.isEmpty() && !l.startsWith("#")) list.add(l);
+                              }
+                          }
+                          if (!list.isEmpty()) return list.toArray(new String[0]);
+                      }
+                  } catch (Exception ignored) {}
+                  return new String[]{ "Дом? Дом! Ты про дом? Мне нужен дом. Тёплый, с крышей." };
+              }
+
+              private static String[] loadHungryPool() {
+                  try {
+                      java.io.InputStream in = DymokChatReplies.class.getResourceAsStream("/assets/dymok/lines/hungry.txt");
+                      if (in != null) {
+                          java.util.List<String> list = new java.util.ArrayList<>();
+                          try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(in, java.nio.charset.StandardCharsets.UTF_8))) {
+                              String l;
+                              while ((l = r.readLine()) != null) {
+                                  l = l.trim();
+                                  if (!l.isEmpty() && !l.startsWith("#")) list.add(l);
+                              }
+                          }
+                          if (!list.isEmpty()) return list.toArray(new String[0]);
+                      }
+                  } catch (Exception ignored) {}
+                  return new String[]{ "Еда! Говори тише, а то весь туман сбежится." };
+              }
+          }
+          """
+
+          (chat_dir / "DymokChatReplies.java").write_text(textwrap.dedent(replies_java), encoding="utf-8")
+
+          # Стартовый набор реплик — если зипки с репликами ещё нет
           lines_dir = pathlib.Path("src/main/resources/assets/dymok/lines")
           lines_dir.mkdir(parents=True, exist_ok=True)
-          lines_dir.joinpath("neutral.txt").write_text(
-              "\n".join(["Тут кто-то есть? А то я один… ну, почти.",
-                         "Я как туман: то тут, то там.",
-                         "Меня зовут Дымок. Красивое имя, да?"]), encoding="utf-8")
-          lines_dir.joinpath("hungry.txt").write_text(
-              "\n".join(["Я проголодался… есть тут что-нибудь человеческое?",
-                         "Хлеб. Или пирог. Или хотя бы печенье, ну!"]), encoding="utf-8")
-          lines_dir.joinpath("build.txt").write_text(
-              "\n".join(["Мне нужен дом. Тёплый, с крышей. Ну?",
-                         "Построй мне комнату — расскажу историю."]), encoding="utf-8")
+          if not lines_dir.joinpath("neutral.txt").exists():
+              lines_dir.joinpath("neutral.txt").write_text(
+                  "\n".join(["Тут кто-то есть? А то я один… ну, почти.",
+                             "Я как туман: то тут, то там.",
+                             "Меня зовут Дымок. Красивое имя, да?"]), encoding="utf-8")
+          if not lines_dir.joinpath("hungry.txt").exists():
+              lines_dir.joinpath("hungry.txt").write_text(
+                  "\n".join(["Я проголодался… есть тут что-нибудь человеческое?",
+                             "Хлеб. Или пирог. Или хотя бы печенье, ну!"]), encoding="utf-8")
+          if not lines_dir.joinpath("build.txt").exists():
+              lines_dir.joinpath("build.txt").write_text(
+                  "\n".join(["Мне нужен дом. Тёплый, с крышей. Ну?",
+                             "Построй мне комнату — расскажу историю."]), encoding="utf-8")
 
           fmj = pathlib.Path("src/main/resources/fabric.mod.json")
           if fmj.exists():
