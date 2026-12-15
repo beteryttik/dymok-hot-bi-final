@@ -14,6 +14,26 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Unpack project zip
+        run: |
+          ZIP=$(find . -maxdepth 2 -iname "*dymok*.zip" | head -n 1)
+          if [ -z "$ZIP" ]; then
+            echo "Зипка не найдена — считаю, что файлы проекта уже в репозитории."
+          else
+            echo "Найден архив: $ZIP"
+            unzip -o "$ZIP" -d unpacked_tmp
+            # если внутри зипки вложенная папка — подтягиваем её содержимое в корень
+            INNER=$(find unpacked_tmp -mindepth 1 -maxdepth 1 -type d | head -n 1)
+            if [ -n "$INNER" ] && [ -f "$INNER/gradle.properties" ]; then
+              cp -a "$INNER/." .
+            else
+              cp -a unpacked_tmp/. .
+            fi
+            rm -rf unpacked_tmp
+          fi
+          ls -la
+          test -f gradle.properties && echo "gradle.properties на месте" || { echo "ОШИБКА: gradle.properties не найден!"; exit 1; }
+
       - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
@@ -38,13 +58,3 @@ jobs:
         with:
           name: dymok-jar-${{ github.run_number }}
           path: build/libs/*.jar
-
-      - name: Pack full project zip
-        run: |
-          zip -r "Dymok_v1.0.0_full.zip" . -x ".git/*" -x ".github/*" -x "build/*" -x ".gradle/*" -x "run/*"
-
-      - name: Upload full zip
-        uses: actions/upload-artifact@v4
-        with:
-          name: dymok-zip-${{ github.run_number }}
-          path: Dymok_v1.0.0_full.zip
