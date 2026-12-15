@@ -97,11 +97,10 @@ jobs:
               (r"\.getServerWorld\(\)", ".getEntityWorld()"),
               (r"= ([\w\.]+)\.getEntityWorld\(\);", r"= (ServerWorld) \1.getEntityWorld();"),
               (r"DYMOK\.create\(world\)", "DYMOK.create(world, net.minecraft.entity.SpawnReason.COMMAND)"),
-              (r"\.create\((world)\)", r".create(\1, net.minecraft.entity.SpawnReason.COMMAND)"),
           ])
           sub("src/main/java/com/klyzz1x/dymok/DymokMod.java", [
               (r"\.build\(\)",
-               '.build(net.minecraft.registry.RegistryKey.of(net.minecraft.registry.Registry.ENTITY_TYPE_KEY, net.minecraft.util.Identifier.of("dymok", "dymok")))'),
+               '.build(net.minecraft.registry.RegistryKey.of(net.minecraft.registry.RegistryKeys.ENTITY_TYPE, net.minecraft.util.Identifier.of("dymok", "dymok")))'),
           ])
           sub("src/main/java/com/klyzz1x/dymok/dialogue/PlayerLanguage.java", [
               (r"String lang = player\.getLanguage\(\);",
