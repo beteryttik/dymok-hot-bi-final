@@ -130,6 +130,9 @@ jobs:
           cut_method("src/main/java/com/klyzz1x/dymok/entity/DymokEntity.java", "writeCustomDataToNbt")
           cut_method("src/main/java/com/klyzz1x/dymok/entity/DymokEntity.java", "readCustomDataFromNbt")
 
+          # Клиентский entrypoint: регистрируем ванильный EmptyEntityRenderer.
+          # Он ничего не рисует (как у маркерных сущностей), зато существует
+          # в 1.21.11 и не зависит от дженериков EntityRenderer<E, S>.
           client_dir = pathlib.Path("src/main/java/com/klyzz1x/dymok/client")
           client_dir.mkdir(parents=True, exist_ok=True)
 
@@ -139,38 +142,16 @@ jobs:
           import com.klyzz1x.dymok.DymokMod;
           import net.fabricmc.api.ClientModInitializer;
           import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;
+          import net.minecraft.client.render.entity.EmptyEntityRenderer;
 
           public class DymokClient implements ClientModInitializer {
               public void onInitializeClient() {
-                  EntityRendererRegistry.register(DymokMod.DYMOK, EmptyDymokRenderer::new);
-              }
-          }
-          """
-
-          renderer_java = """
-          package com.klyzz1x.dymok.client;
-
-          import com.klyzz1x.dymok.entity.DymokEntity;
-          import net.minecraft.client.render.entity.EntityRenderer;
-          import net.minecraft.client.render.entity.EntityRendererFactory;
-          import net.minecraft.util.Identifier;
-
-          /* Рендерер-заглушка: ничего не рисует, но регистрируется в диспетчере.
-             Фикс краша NullPointerException в диспетчере рендера сущностей.
-             TODO: полноценная модель с прозрачностью 20% и анимациями глаз. */
-          public class EmptyDymokRenderer extends EntityRenderer<DymokEntity> {
-              public EmptyDymokRenderer(EntityRendererFactory.Context ctx) {
-                  super(ctx);
-              }
-
-              public Identifier getTexture(DymokEntity entity) {
-                  return Identifier.of("dymok", "textures/entity/dymok.png");
+                  EntityRendererRegistry.register(DymokMod.DYMOK, EmptyEntityRenderer::new);
               }
           }
           """
 
           (client_dir / "DymokClient.java").write_text(textwrap.dedent(client_java), encoding="utf-8")
-          (client_dir / "EmptyDymokRenderer.java").write_text(textwrap.dedent(renderer_java), encoding="utf-8")
 
           fmj = pathlib.Path("src/main/resources/fabric.mod.json")
           if fmj.exists():
