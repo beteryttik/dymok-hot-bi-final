@@ -42,16 +42,16 @@ jobs:
       - name: Patch Java code for yarn 1.21.11 mappings
         run: |
           python3 - <<'PYEOF'
-          import re, pathlib
+          import re, json, pathlib, textwrap
 
           def sub(path, patterns):
               p = pathlib.Path(path)
               if not p.exists():
-                  print(f"! нет файла: {path}"); return
+                  print("! нет файла: " + path); return
               s = p.read_text(encoding="utf-8")
               for pat, rep in patterns:
                   s2 = re.sub(pat, rep, s, flags=re.M)
-                  if s2 != s: print(f"  {path}: патч {pat[:40]}...")
+                  if s2 != s: print("  " + path + ": патч " + pat[:40])
                   s = s2
               p.write_text(s, encoding="utf-8")
 
@@ -69,7 +69,7 @@ jobs:
                       i = k + 1
                       continue
                   out.append(lines[i]); i += 1
-              if removed: print(f"  {path}: вырезан метод {signature}")
+              if removed: print("  " + path + ": вырезан метод " + signature)
               p.write_text("".join(out), encoding="utf-8")
 
           sub("src/main/java/com/klyzz1x/dymok/entity/DymokEntity.java", [
@@ -119,7 +119,7 @@ jobs:
               (r'^\s*joy = clamp\(c\.getInt\("joy"\)\); rage = clamp\(c\.getInt\("rage"\)\); sadness = clamp\(c\.getInt\("sadness"\)\);\n', ""),
           ])
           sub("src/main/java/com/klyzz1x/dymok/trust/TrustManager.java", [
-              (r"points = nbt\.getInt\(\"dymok_trust\"\);", "points = 0; /* TODO: персистентность — переход на ReadView */"),
+              (r'points = nbt\.getInt\("dymok_trust"\);', "points = 0; /* TODO: персистентность — переход на ReadView */"),
           ])
           sub("src/main/java/com/klyzz1x/dymok/house/HouseTracker.java", [
               (r'^\s*NbtCompound c = nbt\.getCompound\("dymok_house"\);\n', ""),
@@ -130,47 +130,48 @@ jobs:
           cut_method("src/main/java/com/klyzz1x/dymok/entity/DymokEntity.java", "writeCustomDataToNbt")
           cut_method("src/main/java/com/klyzz1x/dymok/entity/DymokEntity.java", "readCustomDataFromNbt")
 
-          # --- Клиентский рендерер Дымка: фикс NPE в диспетчере рендера ---
           client_dir = pathlib.Path("src/main/java/com/klyzz1x/dymok/client")
           client_dir.mkdir(parents=True, exist_ok=True)
 
-          (client_dir / "DymokClient.java").write_text('''package com.klyzz1x.dymok.client;
+          client_java = """
+          package com.klyzz1x.dymok.client;
 
-import com.klyzz1x.dymok.DymokMod;
-import net.fabricmc.api.ClientModInitializer;
-import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;
+          import com.klyzz1x.dymok.DymokMod;
+          import net.fabricmc.api.ClientModInitializer;
+          import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;
 
-public class DymokClient implements ClientModInitializer {
-    @Override
-    public void onInitializeClient() {
-        EntityRendererRegistry.register(DymokMod.DYMOK, EmptyDymokRenderer::new);
-    }
-}
-''', encoding="utf-8")
+          public class DymokClient implements ClientModInitializer {
+              public void onInitializeClient() {
+                  EntityRendererRegistry.register(DymokMod.DYMOK, EmptyDymokRenderer::new);
+              }
+          }
+          """
 
-          (client_dir / "EmptyDymokRenderer.java").write_text('''package com.klyzz1x.dymok.client;
+          renderer_java = """
+          package com.klyzz1x.dymok.client;
 
-import com.klyzz1x.dymok.entity.DymokEntity;
-import net.minecraft.client.render.entity.EntityRenderer;
-import net.minecraft.client.render.entity.EntityRendererFactory;
-import net.minecraft.util.Identifier;
+          import com.klyzz1x.dymok.entity.DymokEntity;
+          import net.minecraft.client.render.entity.EntityRenderer;
+          import net.minecraft.client.render.entity.EntityRendererFactory;
+          import net.minecraft.util.Identifier;
 
-/* Рендерер-заглушка: ничего не рисует, но регистрируется в диспетчере.
-   Фикс краша "Cannot invoke class_897.method_3933 because $$5 is null".
-   TODO: полноценная модель с прозрачностью 20% и анимациями глаз/лапок. */
-public class EmptyDymokRenderer extends EntityRenderer<DymokEntity> {
-    public EmptyDymokRenderer(EntityRendererFactory.Context ctx) {
-        super(ctx);
-    }
+          /* Рендерер-заглушка: ничего не рисует, но регистрируется в диспетчере.
+             Фикс краша NullPointerException в диспетчере рендера сущностей.
+             TODO: полноценная модель с прозрачностью 20% и анимациями глаз. */
+          public class EmptyDymokRenderer extends EntityRenderer<DymokEntity> {
+              public EmptyDymokRenderer(EntityRendererFactory.Context ctx) {
+                  super(ctx);
+              }
 
-    @Override
-    public Identifier getTexture(DymokEntity entity) {
-        return Identifier.of("dymok", "textures/entity/dymok.png");
-    }
-}
-''', encoding="utf-8")
+              public Identifier getTexture(DymokEntity entity) {
+                  return Identifier.of("dymok", "textures/entity/dymok.png");
+              }
+          }
+          """
 
-          # Прописываем client entrypoint в fabric.mod.json
+          (client_dir / "DymokClient.java").write_text(textwrap.dedent(client_java), encoding="utf-8")
+          (client_dir / "EmptyDymokRenderer.java").write_text(textwrap.dedent(renderer_java), encoding="utf-8")
+
           fmj = pathlib.Path("src/main/resources/fabric.mod.json")
           if fmj.exists():
               data = json.loads(fmj.read_text(encoding="utf-8"))
