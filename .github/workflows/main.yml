@@ -97,7 +97,7 @@ jobs:
           ])
           sub("src/main/java/com/klyzz1x/dymok/dialogue/PlayerLanguage.java", [
               (r"String lang = player\.getLanguage\(\);",
-               'String lang = "ru"; // TODO: язык клиента в 1.21.11 не синхронизируется на сервер'),
+               'String lang = "ru"; /* TODO: язык клиента в 1.21.11 не синхронизируется на сервер */'),
           ])
           sub("src/main/java/com/klyzz1x/dymok/dialogue/ReactionTables.java", [
               (r"toLowerCase\(Locale\.ROOT\)", "toLowerCase()"),
@@ -112,7 +112,7 @@ jobs:
               (r'^\s*joy = clamp\(c\.getInt\("joy"\)\); rage = clamp\(c\.getInt\("rage"\)\); sadness = clamp\(c\.getInt\("sadness"\)\);\n', ""),
           ])
           sub("src/main/java/com/klyzz1x/dymok/trust/TrustManager.java", [
-              (r"points = nbt\.getInt\(\"dymok_trust\"\);", "points = 0; // TODO: персистентность — переход на ReadView"),
+              (r"points = nbt\.getInt\(\"dymok_trust\"\);", "points = 0; /* TODO: персистентность — переход на ReadView */"),
           ])
           sub("src/main/java/com/klyzz1x/dymok/house/HouseTracker.java", [
               (r'^\s*NbtCompound c = nbt\.getCompound\("dymok_house"\);\n', ""),
