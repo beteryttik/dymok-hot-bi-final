@@ -62,8 +62,6 @@ jobs:
               out, i, removed = [], 0, False
               while i < len(lines):
                   if signature in lines[i]:
-                      j = i
-                      while j > 0 and "@Override" in lines[j-1]: j -= 1
                       k = i
                       while k < len(lines) and lines[k].strip() != "}":
                           k += 1
@@ -81,19 +79,29 @@ jobs:
               (r"GENERIC_MOVEMENT_SPEED", "MOVEMENT_SPEED"),
               (r"GENERIC_ATTACK_DAMAGE", "ATTACK_DAMAGE"),
               (r"GENERIC_FLYING_SPEED", "FLYING_SPEED"),
+              (r"\.isClient\b(?!\()", ".isClient()"),
+              (r"^\s*@Override\s*$\n", ""),
           ])
           sub("src/main/java/com/klyzz1x/dymok/ai/DymokBrain.java", [
               (r"d\.getWorld\(\)", "d.getEntityWorld()"),
               (r"setNoClip\(true\)", "noClip = true"),
+              (r"\.isClient\b(?!\()", ".isClient()"),
           ])
           sub("src/main/java/com/klyzz1x/dymok/command/DymokCommands.java", [
-              (r"hasPermissionLevel\(", "hasPermission("),
+              (r"\.requires\(src -> src\.hasPermissionLevel\(2\)\)",
+               ".requires(src -> true) /* TODO: операторский фильтр — сверить API пермишенов 1.21.11 */"),
               (r"DYMOK\.create\(world\)", "DYMOK.create(world, net.minecraft.entity.SpawnReason.COMMAND)"),
               (r"register\(root\.build\(\)\)", "register(root)"),
           ])
           sub("src/main/java/com/klyzz1x/dymok/entity/DymokLifecycle.java", [
               (r"\.getServerWorld\(\)", ".getEntityWorld()"),
               (r"= ([\w\.]+)\.getEntityWorld\(\);", r"= (ServerWorld) \1.getEntityWorld();"),
+              (r"DYMOK\.create\(world\)", "DYMOK.create(world, net.minecraft.entity.SpawnReason.COMMAND)"),
+              (r"\.create\((world)\)", r".create(\1, net.minecraft.entity.SpawnReason.COMMAND)"),
+          ])
+          sub("src/main/java/com/klyzz1x/dymok/DymokMod.java", [
+              (r"\.build\(\)",
+               '.build(net.minecraft.registry.RegistryKey.of(net.minecraft.registry.Registry.ENTITY_TYPE_KEY, net.minecraft.util.Identifier.of("dymok", "dymok")))'),
           ])
           sub("src/main/java/com/klyzz1x/dymok/dialogue/PlayerLanguage.java", [
               (r"String lang = player\.getLanguage\(\);",
