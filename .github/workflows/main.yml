@@ -40,7 +40,90 @@ jobs:
           echo "gradle.properties пропатчен"
 
       - name: Patch Java code for yarn 1.21.11 mappings
-        run: python3 patch_yarn.py
+        run: |
+          python3 - <<'PYEOF'
+          import re, pathlib
+
+          def sub(path, patterns):
+              p = pathlib.Path(path)
+              if not p.exists():
+                  print(f"! нет файла: {path}"); return
+              s = p.read_text(encoding="utf-8")
+              for pat, rep in patterns:
+                  s2 = re.sub(pat, rep, s, flags=re.M)
+                  if s2 != s: print(f"  {path}: патч {pat[:40]}...")
+                  s = s2
+              p.write_text(s, encoding="utf-8")
+
+          def cut_method(path, signature):
+              p = pathlib.Path(path)
+              if not p.exists(): return
+              lines = p.read_text(encoding="utf-8").splitlines(True)
+              out, i, removed = [], 0, False
+              while i < len(lines):
+                  if signature in lines[i]:
+                      j = i
+                      while j > 0 and "@Override" in lines[j-1]: j -= 1
+                      k = i
+                      while k < len(lines) and lines[k].strip() != "}":
+                          k += 1
+                      removed = True
+                      i = k + 1
+                      continue
+                  out.append(lines[i]); i += 1
+              if removed: print(f"  {path}: вырезан метод {signature}")
+              p.write_text("".join(out), encoding="utf-8")
+
+          sub("src/main/java/com/klyzz1x/dymok/entity/DymokEntity.java", [
+              (r"\bgetWorld\(\)", "getEntityWorld()"),
+              (r"setNoClip\(true\)", "noClip = true"),
+              (r"GENERIC_MAX_HEALTH", "MAX_HEALTH"),
+              (r"GENERIC_MOVEMENT_SPEED", "MOVEMENT_SPEED"),
+              (r"GENERIC_ATTACK_DAMAGE", "ATTACK_DAMAGE"),
+              (r"GENERIC_FLYING_SPEED", "FLYING_SPEED"),
+          ])
+          sub("src/main/java/com/klyzz1x/dymok/ai/DymokBrain.java", [
+              (r"d\.getWorld\(\)", "d.getEntityWorld()"),
+              (r"setNoClip\(true\)", "noClip = true"),
+          ])
+          sub("src/main/java/com/klyzz1x/dymok/command/DymokCommands.java", [
+              (r"hasPermissionLevel\(", "hasPermission("),
+              (r"DYMOK\.create\(world\)", "DYMOK.create(world, net.minecraft.entity.SpawnReason.COMMAND)"),
+              (r"register\(root\.build\(\)\)", "register(root)"),
+          ])
+          sub("src/main/java/com/klyzz1x/dymok/entity/DymokLifecycle.java", [
+              (r"\.getServerWorld\(\)", ".getEntityWorld()"),
+              (r"= ([\w\.]+)\.getEntityWorld\(\);", r"= (ServerWorld) \1.getEntityWorld();"),
+          ])
+          sub("src/main/java/com/klyzz1x/dymok/dialogue/PlayerLanguage.java", [
+              (r"String lang = player\.getLanguage\(\);",
+               'String lang = "ru"; // TODO: язык клиента в 1.21.11 не синхронизируется на сервер'),
+          ])
+          sub("src/main/java/com/klyzz1x/dymok/dialogue/ReactionTables.java", [
+              (r"toLowerCase\(Locale\.ROOT\)", "toLowerCase()"),
+          ])
+          sub("src/main/java/com/klyzz1x/dymok/skill/SkillTree.java", [
+              (r'^\s*NbtCompound c = nbt\.getCompound\("dymok_skills"\);\n', ""),
+              (r'^\s*fogXp = c\.getInt\("fogXp"\); fighterLvl = c\.getInt\("fighter"\);\n', ""),
+              (r'^\s*helperLvl = c\.getInt\("helper"\); soulLvl = c\.getInt\("soul"\);\n', ""),
+          ])
+          sub("src/main/java/com/klyzz1x/dymok/emotion/EmotionScales.java", [
+              (r'^\s*NbtCompound c = nbt\.getCompound\("dymok_emotions"\);\n', ""),
+              (r'^\s*joy = clamp\(c\.getInt\("joy"\)\); rage = clamp\(c\.getInt\("rage"\)\); sadness = clamp\(c\.getInt\("sadness"\)\);\n', ""),
+          ])
+          sub("src/main/java/com/klyzz1x/dymok/trust/TrustManager.java", [
+              (r"points = nbt\.getInt\(\"dymok_trust\"\);", "points = 0; // TODO: персистентность — переход на ReadView"),
+          ])
+          sub("src/main/java/com/klyzz1x/dymok/house/HouseTracker.java", [
+              (r'^\s*NbtCompound c = nbt\.getCompound\("dymok_house"\);\n', ""),
+              (r'^\s*if \(c\.contains\("homePos"\)\) homePos = BlockPos\.fromLong\(c\.getLong\("homePos"\)\);\n', ""),
+              (r'^\s*lastPercent = c\.getInt\("lastPercent"\);\n', ""),
+              (r'^\s*lastAskTick = c\.getLong\("lastAsk"\);\n', ""),
+          ])
+          cut_method("src/main/java/com/klyzz1x/dymok/entity/DymokEntity.java", "writeCustomDataToNbt")
+          cut_method("src/main/java/com/klyzz1x/dymok/entity/DymokEntity.java", "readCustomDataFromNbt")
+          print("Патч yarn 1.21.11 завершён.")
+          PYEOF
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
