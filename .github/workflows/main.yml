@@ -717,31 +717,25 @@ jobs:
       - name: Build mod
         run: gradle build --stacktrace
 
-      - name: Probe Minecraft API v3
+      - name: Probe Minecraft API v4
         if: always()
         run: |
-          echo "=== Зонд API v3 ==="
+          echo "=== Зонд API v4 ==="
           JAR=$(find /home/runner/.gradle/caches/fabric-loom -path "*minecraftMaven*" -name "*merged*.jar" 2>/dev/null | grep -v sources | head -1)
           if [ -z "$JAR" ]; then
             JAR=$(find /home/runner/.gradle/caches -name "*minecraft-merged*.jar" 2>/dev/null | grep -v sources | head -1)
           fi
           echo "Джарник: $JAR"
           for CLS in \
-            net.minecraft.client.render.entity.LivingEntityRenderer \
-            net.minecraft.client.render.entity.state.BipedEntityRenderState \
-            net.minecraft.client.render.entity.state.PlayerEntityRenderState \
-            net.minecraft.client.model.Model \
+            net.minecraft.client.render.RenderLayers \
             net.minecraft.client.render.RenderLayer \
+            net.minecraft.client.render.RenderPhase \
+            net.minecraft.client.render.TranslucentModelLayerRenderer \
+            net.minecraft.client.render.entity.feature.FeatureRenderer \
             ; do
             echo ""
             echo "=== $CLS ==="
-            javap -cp "$JAR" "$CLS" 2>&1 | head -50
+            javap -cp "$JAR" "$CLS" 2>&1 | head -80
           done
           echo ""
-          echo "=== Конец зонда v3 ==="
-
-      - name: Upload mod jar
-        uses: actions/upload-artifact@v4
-        with:
-          name: dymok-jar-${{ github.run_number }}
-          path: build/libs/*.jar
+          echo "=== Конец зонда v4 ==="
