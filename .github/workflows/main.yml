@@ -129,6 +129,60 @@ jobs:
           ])
           cut_method("src/main/java/com/klyzz1x/dymok/entity/DymokEntity.java", "writeCustomDataToNbt")
           cut_method("src/main/java/com/klyzz1x/dymok/entity/DymokEntity.java", "readCustomDataFromNbt")
+
+          # --- Клиентский рендерер Дымка: фикс NPE в диспетчере рендера ---
+          client_dir = pathlib.Path("src/main/java/com/klyzz1x/dymok/client")
+          client_dir.mkdir(parents=True, exist_ok=True)
+
+          (client_dir / "DymokClient.java").write_text('''package com.klyzz1x.dymok.client;
+
+import com.klyzz1x.dymok.DymokMod;
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;
+
+public class DymokClient implements ClientModInitializer {
+    @Override
+    public void onInitializeClient() {
+        EntityRendererRegistry.register(DymokMod.DYMOK, EmptyDymokRenderer::new);
+    }
+}
+''', encoding="utf-8")
+
+          (client_dir / "EmptyDymokRenderer.java").write_text('''package com.klyzz1x.dymok.client;
+
+import com.klyzz1x.dymok.entity.DymokEntity;
+import net.minecraft.client.render.entity.EntityRenderer;
+import net.minecraft.client.render.entity.EntityRendererFactory;
+import net.minecraft.util.Identifier;
+
+/* Рендерер-заглушка: ничего не рисует, но регистрируется в диспетчере.
+   Фикс краша "Cannot invoke class_897.method_3933 because $$5 is null".
+   TODO: полноценная модель с прозрачностью 20% и анимациями глаз/лапок. */
+public class EmptyDymokRenderer extends EntityRenderer<DymokEntity> {
+    public EmptyDymokRenderer(EntityRendererFactory.Context ctx) {
+        super(ctx);
+    }
+
+    @Override
+    public Identifier getTexture(DymokEntity entity) {
+        return Identifier.of("dymok", "textures/entity/dymok.png");
+    }
+}
+''', encoding="utf-8")
+
+          # Прописываем client entrypoint в fabric.mod.json
+          fmj = pathlib.Path("src/main/resources/fabric.mod.json")
+          if fmj.exists():
+              data = json.loads(fmj.read_text(encoding="utf-8"))
+              eps = data.setdefault("entrypoints", {})
+              clients = eps.setdefault("client", [])
+              if "com.klyzz1x.dymok.client.DymokClient" not in clients:
+                  clients.append("com.klyzz1x.dymok.client.DymokClient")
+              fmj.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+              print("  fabric.mod.json: добавлен client entrypoint")
+          else:
+              print("! не найден src/main/resources/fabric.mod.json")
+
           print("Патч yarn 1.21.11 завершён.")
           PYEOF
 
