@@ -132,8 +132,7 @@ jobs:
           cut_method("src/main/java/com/klyzz1x/dymok/entity/DymokEntity.java", "writeCustomDataToNbt")
           cut_method("src/main/java/com/klyzz1x/dymok/entity/DymokEntity.java", "readCustomDataFromNbt")
 
-          # Клиент: ПРОВЕРЕННАЯ заглушка (рендер оживим после зонда API).
-          # Удаляем файлы прошлого рендер-патча, чтобы не мешали компиляции.
+          # Клиент: ПРОВЕРЕННАЯ заглушка (рендер оживим по данным зонда API).
           client_dir = pathlib.Path("src/main/java/com/klyzz1x/dymok/client")
           client_dir.mkdir(parents=True, exist_ok=True)
           for stale in ["DymokModel.java", "DymokRenderer.java", "DymokRenderState.java"]:
@@ -200,9 +199,7 @@ jobs:
           import java.util.UUID;
 
           /* Реплики Дымка: болтовня в чат / на экран (action bar),
-             дым-эффект вокруг сущности и табличка с именем.
-             Реплики берутся из assets/dymok/lines/<категория>.txt
-             (одна фраза на строку, строки с # — комментарии). */
+             дым-эффект вокруг сущности и табличка с именем. */
           public class DymokChatter {
               private static final Random RNG = Random.create();
               private static final Map<UUID, Long> NEXT_TALK = new HashMap<>();
@@ -297,7 +294,7 @@ jobs:
           (chat_dir / "ChatterInit.java").write_text(textwrap.dedent(chatter_init_java), encoding="utf-8")
           (chat_dir / "DymokChatter.java").write_text(textwrap.dedent(chatter_java), encoding="utf-8")
 
-          # Дымок слушает чат и отвечает по ключевым словам (без ServerWorld — через World)
+          # Слушатель чата: только ServerWorld — там есть iterateEntities()
           replies_java = """
           package com.klyzz1x.dymok.chatter;
 
@@ -305,9 +302,9 @@ jobs:
           import net.fabricmc.fabric.api.message.v1.ServerMessageEvents;
           import net.minecraft.entity.Entity;
           import net.minecraft.server.network.ServerPlayerEntity;
+          import net.minecraft.server.world.ServerWorld;
           import net.minecraft.text.Text;
           import net.minecraft.util.math.random.Random;
-          import net.minecraft.world.World;
 
           import java.io.BufferedReader;
           import java.io.InputStream;
@@ -319,8 +316,8 @@ jobs:
           import java.util.Map;
           import java.util.UUID;
 
-          /* Дымок слушает чат: отвечает по ключевым словам заготовленными репликами.
-             Отвечает только если Дымок рядом (16 блоков). Кулдаун 5 секунд на игрока. */
+          /* Дымок слушает чат: отвечает по ключевым словам. Отвечает только если
+             Дымок рядом (16 блоков). Кулдаун 5 секунд на игрока. */
           public class DymokChatReplies {
               private static final Random RNG = Random.create();
               private static final Map<UUID, Long> NEXT_REPLY = new HashMap<>();
@@ -372,8 +369,7 @@ jobs:
 
               private static void onChat(String raw, ServerPlayerEntity player) {
                   if (player == null) return;
-                  World world = player.getEntityWorld();
-                  if (world == null) return;
+                  if (!(player.getEntityWorld() instanceof ServerWorld world)) return;
 
                   /* Дымок рядом? (16 блоков) */
                   Entity dymok = null;
