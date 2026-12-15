@@ -52,7 +52,7 @@ jobs:
       - name: Patch Java code for yarn 1.21.11 mappings
         run: |
           python3 - <<'PYEOF'
-          import re, json, pathlib, textwrap
+          import re, json, pathlib, textwrap, struct, zlib
 
           def sub(path, patterns):
               p = pathlib.Path(path)
@@ -91,7 +91,6 @@ jobs:
               (r"GENERIC_FLYING_SPEED", "FLYING_SPEED"),
               (r"\.isClient\b(?!\()", ".isClient()"),
               (r"^\s*@Override\s*$\n", ""),
-              # Убираем полёт: ходит как обычный моб
               (r"FlyingMoveControl\(this[^)]*\)", "net.minecraft.entity.ai.control.MoveControl(this)"),
               (r"FlyGoal\(this[^)]*\)", "net.minecraft.entity.ai.goal.WanderAroundGoal(this, 1.0)"),
               (r"setNoGravity\(true\)", "setNoGravity(false)"),
@@ -147,32 +146,120 @@ jobs:
           cut_method("src/main/java/com/klyzz1x/dymok/entity/DymokEntity.java", "writeCustomDataToNbt")
           cut_method("src/main/java/com/klyzz1x/dymok/entity/DymokEntity.java", "readCustomDataFromNbt")
 
-          # Клиент: проверенная заглушка. Рендерер с игроко-моделью и прозрачностью —
-          # по сигнатурам из блока "Probe Minecraft API v2" (следующий патч).
+          # ---------- КЛИЕНТ: игроко-модель + скин + прозрачный слой + анимации ----------
           client_dir = pathlib.Path("src/main/java/com/klyzz1x/dymok/client")
           client_dir.mkdir(parents=True, exist_ok=True)
-          for stale in ["DymokModel.java", "DymokRenderer.java", "DymokRenderState.java"]:
-              p = client_dir / stale
-              if p.exists():
-                  p.unlink()
-                  print("  удалён устаревший файл: " + stale)
 
+          render_state_java = """
+          package com.klyzz1x.dymok.client;
+
+          import net.minecraft.client.render.entity.state.BipedEntityRenderState;
+
+          /* Состояние рендера Дымка: игроко-модель требует BipedEntityRenderState. */
+          public class DymokRenderState extends BipedEntityRenderState {
+          }
+          """
+          model_java = """
+          package com.klyzz1x.dymok.client;
+
+          import net.minecraft.client.model.Dilation;
+          import net.minecraft.client.model.ModelPart;
+          import net.minecraft.client.model.TexturedModelData;
+          import net.minecraft.client.render.entity.model.BipedEntityModel;
+          import net.minecraft.client.render.entity.model.PlayerEntityModel;
+
+          /* Модель как у обычного игрока (со слоями скина), но отдаём её как BipedEntityModel. */
+          public class DymokModel extends BipedEntityModel<DymokRenderState> {
+              public DymokModel(ModelPart root) {
+                  super(root);
+              }
+
+              public static TexturedModelData getTexturedModelData() {
+                  return TexturedModelData.of(
+                          PlayerEntityModel.getTexturedModelData(new Dilation(0.0f), false),
+                          64, 64);
+              }
+          }
+          """
+          renderer_java = """
+          package com.klyzz1x.dymok.client;
+
+          import com.klyzz1x.dymok.entity.DymokEntity;
+          import net.minecraft.client.render.RenderLayer;
+          import net.minecraft.client.render.command.OrderedRenderCommandQueue;
+          import net.minecraft.client.render.entity.EntityRendererFactory;
+          import net.minecraft.client.render.entity.MobEntityRenderer;
+          import net.minecraft.client.render.state.CameraRenderState;
+          import net.minecraft.client.util.math.MatrixStack;
+          import net.minecraft.util.Identifier;
+
+          /* Рендер Дымка: игроко-модель, полупрозрачный слой скина (скин уже с альфой 20%),
+             лёгкое призрачное покачивание. Ходьба/жесты — анимация BipedEntityModel. */
+          public class DymokRenderer extends MobEntityRenderer<DymokEntity, DymokRenderState, DymokModel> {
+              private static final Identifier TEXTURE = Identifier.of("dymok", "textures/entity/dymok.png");
+
+              public DymokRenderer(EntityRendererFactory.Context ctx) {
+                  super(ctx, new DymokModel(DymokModel.getTexturedModelData().createModel()), 0.5f);
+              }
+
+              public DymokRenderState createRenderState() {
+                  return new DymokRenderState();
+              }
+
+              public Identifier getTexture(DymokRenderState state) {
+                  return TEXTURE;
+              }
+
+              protected RenderLayer getRenderLayer(DymokRenderState state) {
+                  return RenderLayer.getEntityTranslucent(TEXTURE);
+              }
+
+              public void render(DymokRenderState state, MatrixStack matrices,
+                                 OrderedRenderCommandQueue queue, CameraRenderState camera) {
+                  matrices.push();
+                  float bob = (float) Math.sin(state.age * 0.09) * 0.05f;
+                  matrices.translate(0.0, bob, 0.0);
+                  super.render(state, matrices, queue, camera);
+                  matrices.pop();
+              }
+          }
+          """
           client_java = """
           package com.klyzz1x.dymok.client;
 
           import com.klyzz1x.dymok.DymokMod;
           import net.fabricmc.api.ClientModInitializer;
           import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;
-          import net.minecraft.client.render.entity.EmptyEntityRenderer;
 
           public class DymokClient implements ClientModInitializer {
               public void onInitializeClient() {
-                  EntityRendererRegistry.register(DymokMod.DYMOK, EmptyEntityRenderer::new);
+                  EntityRendererRegistry.register(DymokMod.DYMOK, DymokRenderer::new);
               }
           }
           """
+          (client_dir / "DymokRenderState.java").write_text(textwrap.dedent(render_state_java), encoding="utf-8")
+          (client_dir / "DymokModel.java").write_text(textwrap.dedent(model_java), encoding="utf-8")
+          (client_dir / "DymokRenderer.java").write_text(textwrap.dedent(renderer_java), encoding="utf-8")
           (client_dir / "DymokClient.java").write_text(textwrap.dedent(client_java), encoding="utf-8")
 
+          # Запасной скин: 64x64 RGBA с альфой ~20%, если скин из зипки не на месте
+          tex = pathlib.Path("src/main/resources/assets/dymok/textures/entity/dymok.png")
+          if not tex.exists():
+              tex.parent.mkdir(parents=True, exist_ok=True)
+              def chunk(tag, data):
+                  return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff)
+              row = b"\x00" + bytes((60, 70, 90, 51)) * 64
+              raw = row * 64
+              png = (b"\x89PNG\r\n\x1a\n"
+                     + chunk(b"IHDR", struct.pack(">IIBBBBB", 64, 64, 8, 6, 0, 0, 0))
+                     + chunk(b"IDAT", zlib.compress(raw))
+                     + chunk(b"IEND", b""))
+              tex.write_bytes(png)
+              print("  сгенерирован запасной полупрозрачный скин dymok.png")
+          else:
+              print("  скин dymok.png найден в ресурсах")
+
+          # ---------- ЧАТ: реплики по ситуации из зипки v3 ----------
           chat_dir = pathlib.Path("src/main/java/com/klyzz1x/dymok/chatter")
           chat_dir.mkdir(parents=True, exist_ok=True)
 
@@ -206,9 +293,6 @@ jobs:
           import java.util.Map;
           import java.util.UUID;
 
-          /* Болтовня Дымка по ситуации (как у Бори) + дым-силуэт призрака.
-             Реплики берутся из assets/dymok/lines/<категория>.txt,
-             правила триггеров — из keywords.map. */
           public class DymokChatter {
               private static final Random RNG = Random.create();
               private static final Map<UUID, Long> NEXT_TALK = new HashMap<>();
@@ -228,7 +312,6 @@ jobs:
                               d.setCustomNameVisible(true);
                           }
 
-                          /* Дым-силуэт: лёгкий дым почти всегда, облако-вспышка изредка */
                           Long ns = NEXT_SMOKE.get(id);
                           if (ns == null || tickCounter >= ns) {
                               world.spawnParticles(ParticleTypes.SMOKE,
@@ -290,9 +373,6 @@ jobs:
           import java.util.Map;
           import java.util.UUID;
 
-          /* Реплики по ситуации (механика Бори): слушаем чат, по ключевым словам из
-             keywords.map выбираем категорию и выдаём случайную реплику из пула.
-             Непонятное сообщение -> пул unknown (заглушка). Никакой логики ответов. */
           public class DymokChatReplies {
               private static final Random RNG = Random.create();
               private static final Map<UUID, Long> NEXT_REPLY = new HashMap<>();
@@ -302,7 +382,6 @@ jobs:
               private static final List<String[]> RULE_KEYS = new ArrayList<>();
               private static boolean inited = false;
 
-              /* Запасные правила, если keywords.map в ресурсах не найден */
               private static final String[][] FALLBACK = {
                   {"greeting", "привет,здравств,хай,hi"},
                   {"howare", "как дела,как ты,чем занят"},
@@ -312,6 +391,8 @@ jobs:
                   {"bye", "пока,до встречи,бай"},
                   {"build", "дом,построй,строй"},
                   {"hungry", "еда,покушать,голод,поесть"},
+                  {"praise", "молодец,круто,класс,топ"},
+                  {"lore", "история,расскажи,давно"},
                   {"unknown", "*"}
               };
 
@@ -379,18 +460,16 @@ jobs:
                   return line;
               }
 
-              private static String[] matchPool(String msg) {
+              private static int matchIndex(String msg) {
                   init();
                   for (int i = 0; i < RULE_CAT.size(); i++) {
                       for (String k : RULE_KEYS.get(i)) {
                           k = k.trim().toLowerCase();
                           if (k.isEmpty()) continue;
-                          if (k.equals("*") || msg.contains(k)) {
-                              return pool(RULE_CAT.get(i));
-                          }
+                          if (k.equals("*") || msg.contains(k)) return i;
                       }
                   }
-                  return pool("unknown");
+                  return RULE_CAT.size() - 1;
               }
 
               public static void register() {
@@ -419,55 +498,12 @@ jobs:
                   String line = pick(RULE_CAT.get(matchIndex(raw.toLowerCase())), player.getName().getString());
                   player.sendMessage(Text.literal("§7Дымок: §f" + line), false);
               }
-
-              private static int matchIndex(String msg) {
-                  init();
-                  for (int i = 0; i < RULE_CAT.size(); i++) {
-                      for (String k : RULE_KEYS.get(i)) {
-                          k = k.trim().toLowerCase();
-                          if (k.isEmpty()) continue;
-                          if (k.equals("*") || msg.contains(k)) return i;
-                      }
-                  }
-                  return RULE_CAT.size() - 1; /* unknown — последняя строка */
-              }
           }
           """
 
           (chat_dir / "ChatterInit.java").write_text(textwrap.dedent(chatter_init_java), encoding="utf-8")
           (chat_dir / "DymokChatter.java").write_text(textwrap.dedent(chatter_java), encoding="utf-8")
           (chat_dir / "DymokChatReplies.java").write_text(textwrap.dedent(replies_java), encoding="utf-8")
-
-          # Запасные реплики — если зипки с репликами в репо ещё нет
-          lines_dir = pathlib.Path("src/main/resources/assets/dymok/lines")
-          lines_dir.mkdir(parents=True, exist_ok=True)
-          fallback_files = {
-              "neutral.txt": ["Тут кто-то есть? А то я один… ну, почти."],
-              "random.txt": ["Я как туман: то тут, то там."],
-              "lore.txt": ["Призраки не стареют. Проверено."],
-              "hungry.txt": ["Я проголодался… есть тут что-нибудь человеческое?"],
-              "build.txt": ["Мне нужен дом. Тёплый, с крышей. Ну?"],
-              "praise.txt": ["С тобой даже туман теплее."],
-              "unknown.txt": ["…я не понял. Повторишь? Туман в ушах."],
-          }
-          for fname, lines in fallback_files.items():
-              if not lines_dir.joinpath(fname).exists():
-                  lines_dir.joinpath(fname).write_text("\n".join(lines), encoding="utf-8")
-          if not lines_dir.joinpath("keywords.map").exists():
-              lines_dir.joinpath("keywords.map").write_text(
-                  "\n".join([
-                      "greeting => привет,здравств,хай,hi",
-                      "howare => как дела,как ты,чем занят",
-                      "who => кто ты,ты кто,твоё имя,твое имя",
-                      "help => помоги,помочь",
-                      "thanks => спасибо",
-                      "bye => пока,до встречи,бай",
-                      "build => дом,построй,строй",
-                      "hungry => еда,покушать,голод,поесть",
-                      "praise => молодец,круто,класс,топ",
-                      "lore => история,расскажи,давно",
-                      "unknown => *",
-                  ]), encoding="utf-8")
 
           fmj = pathlib.Path("src/main/resources/fabric.mod.json")
           if fmj.exists():
@@ -506,38 +542,31 @@ jobs:
       - name: Build mod
         run: gradle build --stacktrace
 
-      - name: Probe Minecraft API v2 (сигнатуры методов через javap)
+      - name: Probe Minecraft API v3 (LivingEntityRenderer и текстуры)
         if: always()
         run: |
-          echo "=== Зонд API v2: классы + сигнатуры ==="
+          echo "=== Зонд API v3 ==="
           JAR=$(find /home/runner/.gradle/caches/fabric-loom -path "*minecraftMaven*" -name "*merged*.jar" 2>/dev/null | grep -v sources | head -1)
           if [ -z "$JAR" ]; then
             JAR=$(find /home/runner/.gradle/caches -name "*minecraft-merged*.jar" 2>/dev/null | grep -v sources | head -1)
           fi
           echo "Джарник: $JAR"
-          echo ""
           for CLS in \
-            net.minecraft.client.model.ModelTransform \
-            net.minecraft.client.model.ModelPartBuilder \
-            net.minecraft.client.model.ModelPartData \
-            net.minecraft.client.model.TexturedModelData \
-            net.minecraft.client.model.ModelPart \
-            net.minecraft.client.render.entity.model.EntityModel \
-            net.minecraft.client.render.entity.model.BipedEntityModel \
-            net.minecraft.client.render.entity.model.PlayerEntityModel \
-            net.minecraft.client.render.entity.MobEntityRenderer \
-            net.minecraft.client.render.entity.EntityRenderer \
-            net.minecraft.client.render.entity.EntityRendererFactory \
-            net.minecraft.client.render.entity.state.EntityRenderState \
-            net.minecraft.client.render.entity.state.LivingEntityRenderState \
-            net.minecraft.client.render.entity.EmptyEntityRenderer \
+            net.minecraft.client.render.entity.LivingEntityRenderer \
+            net.minecraft.client.render.entity.state.BipedEntityRenderState \
+            net.minecraft.client.render.entity.state.PlayerEntityRenderState \
+            net.minecraft.client.model.Model \
+            net.minecraft.client.model.Dilation \
+            net.minecraft.client.render.RenderLayer \
+            net.minecraft.client.render.VertexConsumer \
+            net.minecraft.client.render.VertexConsumerProvider \
             ; do
             echo ""
             echo "=== $CLS ==="
-            javap -cp "$JAR" "$CLS" 2>&1 | head -60
+            javap -cp "$JAR" "$CLS" 2>&1 | head -50
           done
           echo ""
-          echo "=== Конец зонда v2 ==="
+          echo "=== Конец зонда v3 ==="
 
       - name: Upload mod jar
         uses: actions/upload-artifact@v4
