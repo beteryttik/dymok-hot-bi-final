@@ -22,7 +22,6 @@ jobs:
           else
             echo "Найден архив: $ZIP"
             unzip -o "$ZIP" -d unpacked_tmp
-            # если внутри зипки вложенная папка — подтягиваем её содержимое в корень
             INNER=$(find unpacked_tmp -mindepth 1 -maxdepth 1 -type d | head -n 1)
             if [ -n "$INNER" ] && [ -f "$INNER/gradle.properties" ]; then
               cp -a "$INNER/." .
@@ -31,8 +30,20 @@ jobs:
             fi
             rm -rf unpacked_tmp
           fi
-          ls -la
           test -f gradle.properties && echo "gradle.properties на месте" || { echo "ОШИБКА: gradle.properties не найден!"; exit 1; }
+
+      - name: Fix dependency versions (auto-patch)
+        run: |
+          echo "=== gradle.properties ДО патча ==="
+          cat gradle.properties
+          sed -i 's/^fabric_version=.*/fabric_version=0.141.6+1.21.11/' gradle.properties
+          sed -i 's/^yarn_mappings=.*/yarn_mappings=1.21.11+build.6/' gradle.properties
+          sed -i 's/^loader_version=.*/loader_version=0.20.1/' gradle.properties
+          # если ключ fabric_version называется иначе — подстрахуемся и по альтернативным именам
+          sed -i 's/^fabric-api-version=.*/fabric-api-version=0.141.6+1.21.11/' gradle.properties
+          sed -i 's/^fabricapi_version=.*/fabricapi_version=0.141.6+1.21.11/' gradle.properties
+          echo "=== gradle.properties ПОСЛЕ патча ==="
+          cat gradle.properties
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
