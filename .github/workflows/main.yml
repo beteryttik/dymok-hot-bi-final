@@ -669,7 +669,7 @@ jobs:
                               le.setSprinting(false);
                               Entity food = null;
                               for (Entity e : world.getOtherEntities(d, d.getBoundingBox().expand(5.0))) {
-                                  if (e instanceof ItemEntity ie && ie.getStack().isFood()) { food = ie; break; }
+                                  if (e instanceof ItemEntity ie && !ie.getStack().isEmpty()) { food = ie; break; }
                               }
                               if (food != null) {
                                   food.discard();
@@ -783,7 +783,7 @@ jobs:
           package com.klyzz1x.dymok.client;
 
           import com.klyzz1x.dymok.DymokMod;
-          import com.mojang.blaze3d.systems.InputUtil;
+          import net.minecraft.client.util.InputUtil;
           import net.fabricmc.api.ClientModInitializer;
           import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
           import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
@@ -928,6 +928,26 @@ jobs:
               f.parent.mkdir(parents=True, exist_ok=True)
               f.write_text(textwrap.dedent(v), encoding="utf-8")
               print("  записан: " + k)
+
+          # Хотфикс маппингов: InputUtil в 1.21.11 живёт в net.minecraft.client.util,
+          # а isFood() у ItemStack нет — уже исправлено в новых файлах, но на случай,
+          # если старые версии перезаписали их из зипок, дублируем фикс sed'ом.
+          import subprocess
+          for hf_path, hf_pat, hf_rep in [
+              ("src/main/java/com/klyzz1x/dymok/client/DymokClient.java",
+               r"com\.mojang\.blaze3d\.systems\.InputUtil",
+               "net.minecraft.client.util.InputUtil"),
+              ("src/main/java/com/klyzz1x/dymok/needs/DymokNeeds.java",
+               r"ie\.getStack\(\)\.isFood\(\)",
+               "!ie.getStack().isEmpty()"),
+          ]:
+              fp = pathlib.Path(hf_path)
+              if fp.exists():
+                  s = fp.read_text(encoding="utf-8")
+                  s2 = re.sub(hf_pat, hf_rep, s)
+                  if s2 != s:
+                      fp.write_text(s2, encoding="utf-8")
+                      print("  хотфикс: " + hf_path)
 
           tex = pathlib.Path("src/main/resources/assets/dymok/textures/entity/dymok.png")
           if not tex.exists():
