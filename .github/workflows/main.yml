@@ -797,7 +797,8 @@ jobs:
               public void onInitializeClient() {
                   EntityRendererRegistry.register(DymokMod.DYMOK, DymokRenderer::new);
                   treeKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
-                          "key.dymok.skilltree", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_K, "dymok"));
+                          "key.dymok.skilltree", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_K,
+                          KeyBinding.Category.MISC));
                   ClientTickEvents.END_CLIENT_TICK.register(client -> {
                       while (treeKey.wasPressed()) {
                           if (client.player != null) {
@@ -929,10 +930,7 @@ jobs:
               f.write_text(textwrap.dedent(v), encoding="utf-8")
               print("  записан: " + k)
 
-          # Хотфикс маппингов: InputUtil в 1.21.11 живёт в net.minecraft.client.util,
-          # а isFood() у ItemStack нет — уже исправлено в новых файлах, но на случай,
-          # если старые версии перезаписали их из зипок, дублируем фикс sed'ом.
-          import subprocess
+          # Хотфиксы маппингов на случай, если старые зипки перезаписали новые файлы
           for hf_path, hf_pat, hf_rep in [
               ("src/main/java/com/klyzz1x/dymok/client/DymokClient.java",
                r"com\.mojang\.blaze3d\.systems\.InputUtil",
@@ -940,6 +938,9 @@ jobs:
               ("src/main/java/com/klyzz1x/dymok/needs/DymokNeeds.java",
                r"ie\.getStack\(\)\.isFood\(\)",
                "!ie.getStack().isEmpty()"),
+              ("src/main/java/com/klyzz1x/dymok/client/DymokClient.java",
+               r'GLFW\.GLFW_KEY_K,\s*"dymok"\)',
+               "GLFW.GLFW_KEY_K, KeyBinding.Category.MISC)"),
           ]:
               fp = pathlib.Path(hf_path)
               if fp.exists():
