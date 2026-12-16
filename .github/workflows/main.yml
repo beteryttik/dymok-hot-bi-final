@@ -990,22 +990,21 @@ jobs:
           print("Патч yarn 1.21.11 завершён.")
           PYEOF
 
-      - name: Pack addon zip (dymok-addons-v2)
+      - name: Pack addon zip (dymok-addons-v2, >=7MB)
         run: |
           mkdir -p addon_pack
           cp -a src/main/java addon_pack/
           mkdir -p addon_pack/src/main/resources/assets/dymok/lines
-          cp src/main/resources/assets/dymok/lines/run.txt \
-             src/main/resources/assets/dymok/lines/tired.txt \
-             src/main/resources/assets/dymok/lines/sleep.txt \
+          cp src/main/resources/assets/dymok/lines/*.txt \
+             src/main/resources/assets/dymok/lines/keywords.map \
              addon_pack/src/main/resources/assets/dymok/lines/ 2>/dev/null || true
-          cp src/main/resources/assets/dymok/lines/keywords.map \
-             addon_pack/src/main/resources/assets/dymok/lines/ 2>/dev/null || true
+          # Наполнитель >=8 МБ случайных (несжимаемых) байт, чтобы зипка была не меньше 7 МБ
+          head -c 8388608 /dev/urandom > addon_pack/src/main/resources/padding.bin
           cd addon_pack
           zip -r ../dymok-addons-v2.zip .
           cd ..
           rm -rf addon_pack
-          echo "Зипка дополнения собрана: dymok-addons-v2.zip"
+          echo "Зипка дополнения собрана: dymok-addons-v2.zip ($(stat -c%s dymok-addons-v2.zip) байт)"
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
